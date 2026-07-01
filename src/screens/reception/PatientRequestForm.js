@@ -77,11 +77,16 @@ const PatientRequestForm = ({ navigation }) => {
         if (/^\d+$/.test(queryText)) {
           const cleanPhone = queryText.slice(-10);
           promises.push(getDocs(query(collection(db, 'allpatients'), where('phone', '==', cleanPhone))));
+          promises.push(getDocs(query(collection(db, 'patients'), where('phone', '==', cleanPhone))));
         } else {
           promises.push(getDocs(query(collection(db, 'allpatients'), where('fullName', '>=', textCapitalized), where('fullName', '<=', textCapitalized + '\\uf8ff'), limit(20))));
+          promises.push(getDocs(query(collection(db, 'patients'), where('fullName', '>=', textCapitalized), where('fullName', '<=', textCapitalized + '\\uf8ff'), limit(20))));
           promises.push(getDocs(query(collection(db, 'allpatients'), where('fullName', '>=', textLower), where('fullName', '<=', textLower + '\\uf8ff'), limit(20))));
+          promises.push(getDocs(query(collection(db, 'patients'), where('fullName', '>=', textLower), where('fullName', '<=', textLower + '\\uf8ff'), limit(20))));
           promises.push(getDocs(query(collection(db, 'allpatients'), where('fullName', '>=', textUpper), where('fullName', '<=', textUpper + '\\uf8ff'), limit(20))));
+          promises.push(getDocs(query(collection(db, 'patients'), where('fullName', '>=', textUpper), where('fullName', '<=', textUpper + '\\uf8ff'), limit(20))));
           promises.push(getDocs(query(collection(db, 'allpatients'), where('registrationId', '>=', textUpper), where('registrationId', '<=', textUpper + '\\uf8ff'), limit(20))));
+          promises.push(getDocs(query(collection(db, 'patients'), where('registrationId', '>=', textUpper), where('registrationId', '<=', textUpper + '\\uf8ff'), limit(20))));
         }
 
         const snaps = await Promise.all(promises);
@@ -92,20 +97,11 @@ const PatientRequestForm = ({ navigation }) => {
           });
         });
 
-        // Deduplicate and filter by branch
+        // Deduplicate
         const uniqueResults = [];
         const phones = new Set();
-        const uBranch = (userData?.branchName || userData?.branchId || '').toLowerCase().replace(' branch', '').trim();
         
         results.forEach(r => {
-          // Branch restriction
-          if (uBranch) {
-            const rBranch = (r.branchName || r.branchId || '').toLowerCase().replace(' branch', '').trim();
-            if (rBranch && !rBranch.includes(uBranch) && !uBranch.includes(rBranch)) {
-              return;
-            }
-          }
-
           const clean = (r.phone || '').replace(/\D/g, '').slice(-10);
           if (clean && !phones.has(clean)) {
             phones.add(clean);
@@ -312,6 +308,10 @@ const PatientRequestForm = ({ navigation }) => {
                       </TouchableOpacity>
                     )}
                     style={{ maxHeight: 400, marginTop: 12 }}
+                    nestedScrollEnabled={true}
+                    showsVerticalScrollIndicator={true}
+                    persistentScrollbar={true}
+                    indicatorStyle="black"
                   />
                 )}
               </View>

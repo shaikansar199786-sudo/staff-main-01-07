@@ -58,6 +58,10 @@ const EmployeeDailyReport = ({ navigation }) => {
   const [branches, setBranches] = useState([]);
   const [selectedBranchFilter, setSelectedBranchFilter] = useState('');
 
+  // My History State
+  const [myHistoryReports, setMyHistoryReports] = useState([]);
+  const [loadingMyHistory, setLoadingMyHistory] = useState(false);
+
   useEffect(() => {
     const fetchStaff = async () => {
       try {
@@ -66,13 +70,25 @@ const EmployeeDailyReport = ({ navigation }) => {
         const staffs = [];
         snap.forEach(doc => {
           const data = { id: doc.id, ...doc.data() };
-          if (!userData?.branchName) {
-            staffs.push(data);
-          } else if (data.branch === userData.branchName || data.branchName === userData.branchName || data.branchId === userData.branchId) {
-            staffs.push(data);
+          if (userData?.role === 'hr' || userData?.role === 'branch') {
+            if (!userData?.branchName) {
+              staffs.push(data);
+            } else if (data.branch === userData.branchName || data.branchName === userData.branchName || data.branchId === userData.branchId) {
+              staffs.push(data);
+            }
+          } else {
+            // For regular staff/receptionist, only show themselves
+            if (data.id === userData?.id) {
+              staffs.push(data);
+            }
           }
         });
         setBranchStaffs(staffs);
+        
+        // Auto-select if regular staff
+        if (userData?.role !== 'hr' && userData?.role !== 'branch' && staffs.length > 0) {
+          setSelectedStaff(staffs[0].id);
+        }
       } catch (err) {
         console.error("Error fetching staffs:", err);
       }
@@ -227,6 +243,43 @@ const EmployeeDailyReport = ({ navigation }) => {
     if (activeSubTab === 'branchwise') fetchBwReports();
   }, [activeSubTab, bwFromDate, bwToDate]);
 
+  // Fetch My History
+  const fetchMyHistory = async () => {
+    if (!userData?.id && !userData?.uid) return;
+    setLoadingMyHistory(true);
+    try {
+      // First try by staffId
+      let q = query(
+        collection(db, 'daily_reports'),
+        where('staffId', '==', userData?.id)
+      );
+      let snap = await getDocs(q);
+      
+      // If empty, fallback to submittedBy
+      if (snap.empty && userData?.uid) {
+        q = query(
+          collection(db, 'daily_reports'),
+          where('submittedBy', '==', userData?.uid)
+        );
+        snap = await getDocs(q);
+      }
+
+      const list = [];
+      snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
+      // Sort descending by date
+      list.sort((a, b) => (a.date > b.date ? -1 : 1));
+      setMyHistoryReports(list);
+    } catch (err) {
+      console.error('Error fetching my history reports:', err);
+    } finally {
+      setLoadingMyHistory(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeSubTab === 'my_history') fetchMyHistory();
+  }, [activeSubTab, userData]);
+
   const getBranchGrouped = () => {
     const norm = s => (s || '').toLowerCase().replace(/\s*branch\s*/i, '').trim();
     const filtered = bwBranch ? bwReports.filter(r => norm(r.branchName) === norm(bwBranch)) : bwReports;
@@ -253,21 +306,33 @@ const EmployeeDailyReport = ({ navigation }) => {
 
       <View style={styles.tabContainer}>
         {userData?.role !== 'hr' && (
+          <>
+            <TouchableOpacity
+              style={[styles.tabBtn, activeSubTab === 'submit' && styles.tabBtnActive]}
+              onPress={() => setActiveSubTab('submit')}
+            >
+              <Send size={16} color={activeSubTab === 'submit' ? '#fff' : COLORS.muted} />
+              <Text style={[styles.tabText, activeSubTab === 'submit' && styles.tabTextActive]}>Submit Report</Text>
+            </TouchableOpacity>
+            
+            <TouchableOpacity
+              style={[styles.tabBtn, activeSubTab === 'my_history' && styles.tabBtnActive]}
+              onPress={() => setActiveSubTab('my_history')}
+            >
+              <FileText size={16} color={activeSubTab === 'my_history' ? '#fff' : COLORS.muted} />
+              <Text style={[styles.tabText, activeSubTab === 'my_history' && styles.tabTextActive]}>My History</Text>
+            </TouchableOpacity>
+          </>
+        )}
+        {(userData?.role === 'hr' || userData?.role === 'branch') && (
           <TouchableOpacity
-            style={[styles.tabBtn, activeSubTab === 'submit' && styles.tabBtnActive]}
-            onPress={() => setActiveSubTab('submit')}
+            style={[styles.tabBtn, activeSubTab === 'view' && styles.tabBtnActive]}
+            onPress={() => setActiveSubTab('view')}
           >
-            <Send size={16} color={activeSubTab === 'submit' ? '#fff' : COLORS.muted} />
-            <Text style={[styles.tabText, activeSubTab === 'submit' && styles.tabTextActive]}>Submit Report</Text>
+            <Eye size={16} color={activeSubTab === 'view' ? '#fff' : COLORS.muted} />
+            <Text style={[styles.tabText, activeSubTab === 'view' && styles.tabTextActive]}>Branch Updates</Text>
           </TouchableOpacity>
         )}
-        <TouchableOpacity
-          style={[styles.tabBtn, activeSubTab === 'view' && styles.tabBtnActive]}
-          onPress={() => setActiveSubTab('view')}
-        >
-          <Eye size={16} color={activeSubTab === 'view' ? '#fff' : COLORS.muted} />
-          <Text style={[styles.tabText, activeSubTab === 'view' && styles.tabTextActive]}>Branch Updates</Text>
-        </TouchableOpacity>
         {userData?.role === 'hr' && (
           <TouchableOpacity
             style={[styles.tabBtn, activeSubTab === 'branchwise' && styles.tabBtnActive]}
@@ -596,6 +661,50 @@ const EmployeeDailyReport = ({ navigation }) => {
                     ))
                   }
                 </View>
+              ))
+            )}
+          </View>
+        )}
+        {/* ── My History (Staff only) ── */}
+        {activeSubTab === 'my_history' && (
+          <View>
+            {loadingMyHistory ? (
+              <ActivityIndicator color={COLORS.primary} size="large" style={{ marginTop: 40 }} />
+            ) : myHistoryReports.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <FileText size={48} color={COLORS.border} />
+                <Text style={styles.emptyTitle}>No History Found</Text>
+                <Text style={styles.emptyText}>You haven't submitted any daily reports yet.</Text>
+              </View>
+            ) : (
+              myHistoryReports.map(report => (
+                <Surface key={report.id} style={styles.reportCard}>
+                  <View style={styles.reportHeader}>
+                    <View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 2 }}>
+                        <Calendar size={14} color={COLORS.primary} style={{ marginRight: 6 }} />
+                        <Text style={styles.reportStaffName}>{report.date}</Text>
+                      </View>
+                      <Text style={{ fontSize: 11, color: COLORS.muted }}>{report.branchName}</Text>
+                    </View>
+                    <View style={styles.badgeSuccess}>
+                      <Text style={styles.badgeSuccessText}>Completed</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.metricsGrid}>
+                    <View style={styles.metricBox}><Text style={styles.metricValue}>{report.metrics?.totalCalls ?? 0}</Text><Text style={styles.metricLabel}>Total Calls</Text></View>
+                    <View style={styles.metricBox}><Text style={styles.metricValue}>{report.metrics?.followUps ?? 0}</Text><Text style={styles.metricLabel}>Follow Ups</Text></View>
+                    <View style={styles.metricBox}><Text style={styles.metricValue}>{report.metrics?.contactsAdded ?? 0}</Text><Text style={styles.metricLabel}>Contacts</Text></View>
+                    <View style={styles.metricBox}><Text style={styles.metricValue}>{report.metrics?.googleReviews ?? 0}</Text><Text style={styles.metricLabel}>G-Reviews</Text></View>
+                    <View style={styles.metricBox}><Text style={styles.metricValue}>{report.metrics?.videoReviews ?? 0}</Text><Text style={styles.metricLabel}>Video Revs</Text></View>
+                  </View>
+
+                  <View style={styles.digitalWorkBox}>
+                    <Text style={styles.digitalWorkTitle}>Digital Work:</Text>
+                    <Text style={styles.digitalWorkText}>{report.metrics?.digitalWork || 'N/A'}</Text>
+                  </View>
+                </Surface>
               ))
             )}
           </View>

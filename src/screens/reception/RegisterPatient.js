@@ -355,50 +355,38 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
 
         // 1. Phone number search
         if (/^\d+$/.test(queryText)) {
-          const qPhone = query(
-            collection(db, 'allpatients'),
-            where('phone', '>=', queryText),
-            where('phone', '<=', queryText + '\uf8ff'),
-            limit(10)
-          );
+          const qPhone = query(collection(db, 'allpatients'), where('phone', '>=', queryText), where('phone', '<=', queryText + '\uf8ff'), limit(10));
           promises.push(getDocs(qPhone));
+          const qPhonePat = query(collection(db, 'patients'), where('phone', '>=', queryText), where('phone', '<=', queryText + '\uf8ff'), limit(10));
+          promises.push(getDocs(qPhonePat));
         } else {
           // 2. Full Name search (various case variations)
-          const qNameCap = query(
-            collection(db, 'allpatients'),
-            where('fullName', '>=', textCapitalized),
-            where('fullName', '<=', textCapitalized + '\uf8ff'),
-            limit(10)
-          );
+          const qNameCap = query(collection(db, 'allpatients'), where('fullName', '>=', textCapitalized), where('fullName', '<=', textCapitalized + '\uf8ff'), limit(10));
           promises.push(getDocs(qNameCap));
-          const qNameLower = query(
-            collection(db, 'allpatients'),
-            where('fullName', '>=', textLower),
-            where('fullName', '<=', textLower + '\uf8ff'),
-            limit(5)
-          );
+          const qNameCapPat = query(collection(db, 'patients'), where('fullName', '>=', textCapitalized), where('fullName', '<=', textCapitalized + '\uf8ff'), limit(10));
+          promises.push(getDocs(qNameCapPat));
+
+          const qNameLower = query(collection(db, 'allpatients'), where('fullName', '>=', textLower), where('fullName', '<=', textLower + '\uf8ff'), limit(5));
           promises.push(getDocs(qNameLower));
-          const qNameUpper = query(
-            collection(db, 'allpatients'),
-            where('fullName', '>=', textUpper),
-            where('fullName', '<=', textUpper + '\uf8ff'),
-            limit(5)
-          );
+          const qNameLowerPat = query(collection(db, 'patients'), where('fullName', '>=', textLower), where('fullName', '<=', textLower + '\uf8ff'), limit(5));
+          promises.push(getDocs(qNameLowerPat));
+
+          const qNameUpper = query(collection(db, 'allpatients'), where('fullName', '>=', textUpper), where('fullName', '<=', textUpper + '\uf8ff'), limit(5));
           promises.push(getDocs(qNameUpper));
+          const qNameUpperPat = query(collection(db, 'patients'), where('fullName', '>=', textUpper), where('fullName', '<=', textUpper + '\uf8ff'), limit(5));
+          promises.push(getDocs(qNameUpperPat));
         }
         // 3. Registration ID search
-        const qReg = query(
-          collection(db, 'allpatients'),
-          where('registrationId', '>=', textUpper),
-          where('registrationId', '<=', textUpper + '\uf8ff'),
-          limit(10)
-        );
+        const qReg = query(collection(db, 'allpatients'), where('registrationId', '>=', textUpper), where('registrationId', '<=', textUpper + '\uf8ff'), limit(10));
         promises.push(getDocs(qReg));
+        const qRegPat = query(collection(db, 'patients'), where('registrationId', '>=', textUpper), where('registrationId', '<=', textUpper + '\uf8ff'), limit(10));
+        promises.push(getDocs(qRegPat));
 
         const snaps = await Promise.all(promises);
         snaps.forEach((snap) => {
-          snap.forEach((doc) => {
-            results.push({ id: doc.id, ...doc.data() });
+          snap.forEach((docSnap) => {
+            const collectionName = docSnap.ref?.parent?.id || 'allpatients';
+            results.push({ id: docSnap.id, source: collectionName, ...docSnap.data() });
           });
         });
         // Deduplicate results by document ID
@@ -1367,8 +1355,8 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
 
           {/* Search Results Dropdown */}
           {globalSearchResults.length > 0 && (
-            <Surface style={{ marginHorizontal: 20, marginBottom: 16, borderRadius: 12, elevation: 3, backgroundColor: '#fff', maxHeight: 200 }}>
-              <ScrollView keyboardShouldPersistTaps="handled">
+            <Surface style={{ marginHorizontal: 20, marginBottom: 16, borderRadius: 12, elevation: 3, backgroundColor: '#fff', maxHeight: 250 }}>
+              <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true} persistentScrollbar={true} indicatorStyle="black" nestedScrollEnabled={true}>
                 {globalSearchResults.map((patient, index) => (
                   <TouchableOpacity
                     key={index}
@@ -1424,7 +1412,7 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
                     </TouchableOpacity>
                   }
                 >
-                  <ScrollView style={{ maxHeight: 200 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true}>
+                  <ScrollView style={{ maxHeight: 200 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true} persistentScrollbar={true} indicatorStyle="black" nestedScrollEnabled={true}>
                     {existingAppointments.map((appt) => (
                       <Menu.Item
                         key={appt.id}
@@ -1495,7 +1483,7 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
                     </TouchableOpacity>
                   }
                 >
-                  <ScrollView style={{ maxHeight: 200 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true}>
+                  <ScrollView style={{ maxHeight: 200 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true} persistentScrollbar={true} indicatorStyle="black" nestedScrollEnabled={true}>
                     {['Instagram', 'Facebook', 'Website', 'Google', 'Practo', 'Referral', 'Youtube'].map((item) => (
                       <Menu.Item
                         key={item}
@@ -1529,7 +1517,7 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
                     </TouchableOpacity>
                   }
                 >
-                  <ScrollView style={{ maxHeight: 120 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true}>
+                  <ScrollView style={{ maxHeight: 120 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true} persistentScrollbar={true} indicatorStyle="black" nestedScrollEnabled={true}>
                     {['In-Clinic', 'Online'].map((item) => (
                       <Menu.Item
                         key={item}
@@ -1606,7 +1594,7 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
                   </TouchableOpacity>
                 }
               >
-                <ScrollView style={{ maxHeight: 200 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true}>
+                <ScrollView style={{ maxHeight: 200 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true} persistentScrollbar={true} indicatorStyle="black" nestedScrollEnabled={true}>
                   {doctors
                     .filter((doc) => {
                       if (userData?.role === 'receptionist') {
@@ -1668,7 +1656,7 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
                     </TouchableOpacity>
                   }
                 >
-                  <ScrollView style={{ maxHeight: 200 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true}>
+                  <ScrollView style={{ maxHeight: 200 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true} persistentScrollbar={true} indicatorStyle="black" nestedScrollEnabled={true}>
                     {patientData.doctor.branches?.map((branchName) => (
                       <Menu.Item
                         key={branchName}
@@ -1710,6 +1698,63 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
                 </View>
               ) : (
                 <View style={styles.slotGrid}>
+                  <TouchableOpacity
+                    style={[styles.slotChip, { backgroundColor: '#f0f9ff', borderColor: '#bae6fd', borderStyle: 'dashed' }]}
+                    onPress={async () => {
+                      let firstTime = '10:00 AM';
+                      if (availableSlots.length > 0) {
+                        firstTime = availableSlots[0].time;
+                      }
+                      const match = firstTime.match(/(\d+):(\d+)\s*(AM|PM)/i);
+                      if (match) {
+                        let hours = parseInt(match[1], 10);
+                        const minutes = parseInt(match[2], 10);
+                        const ampm = match[3].toUpperCase();
+                        if (ampm === 'PM' && hours < 12) hours += 12;
+                        if (ampm === 'AM' && hours === 12) hours = 0;
+                        let totalMin = hours * 60 + minutes - 15;
+                        let newH = Math.floor(totalMin / 60) % 24;
+                        let newM = totalMin % 60;
+                        let newAmpm = newH >= 12 ? 'PM' : 'AM';
+                        let displayH = newH > 12 ? newH - 12 : (newH === 0 ? 12 : newH);
+                        const newSlot = `${displayH.toString().padStart(2, '0')}:${newM.toString().padStart(2, '0')} ${newAmpm}`;
+
+                        try {
+                          const targetBranch = normalizeBranchName(patientData.branch.name);
+                          const year = patientData.date.getFullYear();
+                          const month = String(patientData.date.getMonth() + 1).padStart(2, '0');
+                          const day = String(patientData.date.getDate()).padStart(2, '0');
+                          const dateString = `${year}-${month}-${day}`;
+
+                          const qExtra = query(
+                            collection(db, 'extra_slots'),
+                            where('doctorId', '==', patientData.doctor.id),
+                            where('dateString', '==', dateString)
+                          );
+                          const snap = await getDocs(qExtra);
+                          let docRefToUpdate = null;
+                          snap.forEach(d => {
+                            const dbBranch = normalizeBranchName(d.data().branchName || d.data().branchId);
+                            if (dbBranch === targetBranch) docRefToUpdate = d.ref;
+                          });
+
+                          if (docRefToUpdate) {
+                            await updateDoc(docRefToUpdate, { slots: arrayUnion(newSlot) });
+                          } else {
+                            await addDoc(collection(db, 'extra_slots'), {
+                              doctorId: patientData.doctor.id,
+                              branchName: targetBranch,
+                              dateString: dateString,
+                              slots: [newSlot]
+                            });
+                          }
+                        } catch (e) { console.error(e); }
+                      }
+                    }}
+                  >
+                    <Text style={[styles.slotText, { color: '#0284c7' }]}>+ Add Pre Slot</Text>
+                  </TouchableOpacity>
+
                   {availableSlots.map((slot, index) => (
                     <TouchableOpacity
                       key={index}

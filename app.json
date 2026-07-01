@@ -37,16 +37,16 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "extra": {
-      "eas": {
-        "projectId": "0cc3611f-0191-4ddb-aa6d-873c852ac0eb"
-      }
-    },
     "plugins": [
       "@react-native-community/datetimepicker",
       "expo-status-bar",
       "expo-sharing"
     ],
-    "owner": "salman1570"
+    "owner": "preetham.avala",
+    "extra": {
+      "eas": {
+        "projectId": "b9eb7f62-b93a-45ab-8c2d-e2bec37a28d4"
+      }
+    }
   }
 }

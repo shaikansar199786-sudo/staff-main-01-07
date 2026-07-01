@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, FlatList, TouchableOpacity, Image } from 'react-native';
 import { Text, Surface, Searchbar, Chip, ActivityIndicator } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
@@ -63,7 +63,7 @@ const AttendanceList = ({ route, navigation }) => {
           const time = log.timestamp?.toDate?.() || new Date(log.timestamp);
           const timeStr = time.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
           if (!logins[log.userId]) {
-            logins[log.userId] = timeStr;
+            logins[log.userId] = { timeStr, photoUrl: log.photoUrl };
           }
         }
       });
@@ -87,8 +87,10 @@ const AttendanceList = ({ route, navigation }) => {
   });
 
   const renderEmployeeItem = ({ item }) => {
-    const checkInTime = todayLogins[item.id];
-    const isPresent = !!checkInTime;
+    const checkInData = todayLogins[item.id];
+    const isPresent = !!checkInData;
+    const checkInTime = isPresent ? checkInData.timeStr : null;
+    const photoUrl = isPresent ? checkInData.photoUrl : null;
 
     return (
       <TouchableOpacity
@@ -111,6 +113,9 @@ const AttendanceList = ({ route, navigation }) => {
                 <Text style={styles.userRole}>{item.role?.toUpperCase()}</Text>
               </View>
             </View>
+            {photoUrl && (
+              <Image source={{ uri: photoUrl }} style={styles.attendanceSelfie} />
+            )}
             <View style={{ alignItems: 'flex-end', gap: 4 }}>
               <View style={[styles.statusBadge, { backgroundColor: isPresent ? '#10b98115' : '#ef444415' }]}>
                 <Text style={[styles.statusText, { color: isPresent ? '#10b981' : '#ef4444' }]}>
@@ -244,6 +249,7 @@ const styles = StyleSheet.create({
   avatar: { width: 32, height: 32, borderRadius: 16, justifyContent: 'center', alignItems: 'center' },
   userName: { fontSize: 14, fontWeight: '600', color: COLORS.text },
   userRole: { fontSize: 9, color: COLORS.muted, fontWeight: '700' },
+  attendanceSelfie: { width: 36, height: 36, borderRadius: 8, marginRight: 8, backgroundColor: COLORS.background },
   loader: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   emptyContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', marginTop: 100 },
   statusBadge: { paddingVertical: 4, paddingHorizontal: 10, borderRadius: 8 },

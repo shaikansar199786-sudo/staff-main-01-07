@@ -1,11 +1,12 @@
 import React from 'react';
-import { LogBox } from 'react-native';
+import { LogBox, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Provider as PaperProvider } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { useNetInfo } from '@react-native-community/netinfo';
 
 LogBox.ignoreLogs([
   'expo-notifications',
@@ -129,6 +130,17 @@ const Navigation = () => {
   );
 };
 export default function App() {
+  const netInfo = useNetInfo();
+
+  if (netInfo.isConnected === false) {
+    return (
+      <SafeAreaProvider>
+        <StatusBar style="dark" backgroundColor="transparent" translucent />
+        <View style={{ flex: 1, backgroundColor: '#ffffff' }} />
+      </SafeAreaProvider>
+    );
+  }
+
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" backgroundColor="transparent" translucent />

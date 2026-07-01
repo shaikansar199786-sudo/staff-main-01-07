@@ -3,7 +3,7 @@ import { View, StyleSheet, ScrollView, TouchableOpacity, FlatList, Dimensions, A
 import { Text, Surface, Avatar } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { db } from '../../firebase';
-import { collection, query, onSnapshot, where, getDocs } from 'firebase/firestore';
+import { collection, query, onSnapshot, where, getDocs, limit, orderBy } from 'firebase/firestore';
 import { ChevronLeft, Search, X, RefreshCw, Filter, Calendar, RotateCcw, ChevronDown, CheckCircle2, Circle } from 'lucide-react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 const { width: SCREEN_W } = Dimensions.get('window');
@@ -65,11 +65,123 @@ const parseGBDateToDateObj = (dateStr) => {
   return null;
 };
 
+
+const parseFlexibleDate = (val) => {
+  if (!val) return null;
+  if (val instanceof Date) return val;
+  if (typeof val === 'object') {
+    if (val.toDate) return val.toDate();
+    if (val.seconds) return new Date(val.seconds * 1000);
+    if (val.toDateString) return val;
+  }
+  if (typeof val === 'number') return new Date(val);
+
+  if (typeof val === 'string') {
+    const cleanStr = val.trim();
+    let d = new Date(cleanStr);
+    if (!isNaN(d.getTime())) return d;
+
+    if (cleanStr.includes('/')) {
+      const parts = cleanStr.split('/');
+      if (parts.length === 3) {
+        const day = parseInt(parts[0], 10);
+        const month = parseInt(parts[1], 10) - 1;
+        const yearPart = parts[2].split(/[,\s]+/)[0].trim();
+        const year = parseInt(yearPart, 10);
+
+        let hours = 0, minutes = 0, seconds = 0;
+        const timeMatch = cleanStr.match(/(\d+):(\d+):?(\d+)?\s*(pm|am|PM|AM)?/);
+        if (timeMatch) {
+          hours = parseInt(timeMatch[1], 10);
+          minutes = parseInt(timeMatch[2], 10);
+          if (timeMatch[3]) seconds = parseInt(timeMatch[3], 10);
+          const ampm = timeMatch[4] ? timeMatch[4].toLowerCase() : '';
+          if (ampm === 'pm' && hours < 12) hours += 12;
+          if (ampm === 'am' && hours === 12) hours = 0;
+        }
+
+        const parsedDate = new Date(year, month, day, hours, minutes, seconds);
+        if (!isNaN(parsedDate.getTime())) return parsedDate;
+      }
+    }
+
+    if (cleanStr.includes('-')) {
+      const parts = cleanStr.split('-');
+      if (parts.length === 3) {
+        let year, month, day;
+        if (parts[0].length === 4) {
+          year = parseInt(parts[0], 10);
+          month = parseInt(parts[1], 10) - 1;
+          const dayPart = parts[2].split(/[,\s]+/)[0].trim();
+          day = parseInt(dayPart, 10);
+        } else {
+          day = parseInt(parts[0], 10);
+          month = parseInt(parts[1], 10) - 1;
+          const yearPart = parts[2].split(/[,\s]+/)[0].trim();
+          year = parseInt(yearPart, 10);
+        }
+
+        let hours = 0, minutes = 0, seconds = 0;
+        const timeMatch = cleanStr.match(/(\d+):(\d+):?(\d+)?\s*(pm|am|PM|AM)?/);
+        if (timeMatch) {
+          hours = parseInt(timeMatch[1], 10);
+          minutes = parseInt(timeMatch[2], 10);
+          if (timeMatch[3]) seconds = parseInt(timeMatch[3], 10);
+          const ampm = timeMatch[4] ? timeMatch[4].toLowerCase() : '';
+          if (ampm === 'pm' && hours < 12) hours += 12;
+          if (ampm === 'am' && hours === 12) hours = 0;
+        }
+
+        const parsedDate = new Date(year, month, day, hours, minutes, seconds);
+        if (!isNaN(parsedDate.getTime())) return parsedDate;
+      }
+    }
+  }
+  return null;
+};
+
+
+
+const safeDateDisplay = (dateObj) => {
+  if (!dateObj) return null;
+  const d = parseFlexibleDate(dateObj);
+  return d ? d.toLocaleString('en-IN') : String(dateObj);
+};
+
+const parseD = (raw) => parseFlexibleDate(raw);
+const parseAnyDateObj = parseD;
+
+const isBranchMatchHelper = (itemBranchId, itemBranchName, filterBranchId, branchesList) => {
+  if (!filterBranchId || filterBranchId === 'all') return true;
+  const selectedBranchName = branchesList.find(b => b.id === filterBranchId)?.name;
+
+  const normalize = (val) => {
+    if (!val) return '';
+    const str = val.toLowerCase().trim();
+    if (str.includes('kphb') || str.includes('kphp')) return 'kphp';
+    if (str.includes('chnr') || str.includes('chandanagar') || str.includes('chandnagar')) return 'chandnagar';
+    if (str.includes('dsnr') || str.includes('dilsukhnagar') || str.includes('dilshuknagar')) return 'dilshuknagar';
+    if (str.includes('nallagandla')) return 'nallagandla';
+    return str.replace(/\s*branch\s*/i, '').trim();
+  };
+
+  const normId = normalize(itemBranchId);
+  const normName = normalize(itemBranchName);
+  const normFilterId = normalize(filterBranchId);
+  const normFilterName = normalize(selectedBranchName);
+
+  return normId === normFilterId || normId === normFilterName ||
+    normName === normFilterId || normName === normFilterName ||
+    itemBranchId === filterBranchId || itemBranchName === selectedBranchName;
+};
+
 const RevenueDashboard = ({ navigation }) => {
   const [loading, setLoading] = useState(true);
   const [patients, setPatients] = useState([]);
   const [branches, setBranches] = useState([]);
   const [medicineForms, setMedicineForms] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [nutritionPlans, setNutritionPlans] = useState([]);
 
   // Collapsible breakdown states
   const [branchBreakdownExpanded, setBranchBreakdownExpanded] = useState(false);
@@ -102,25 +214,35 @@ const RevenueDashboard = ({ navigation }) => {
       setBranches(list);
     });
 
+    
     const fetchData = async () => {
       try {
-        const [patientsSnap, txSnap] = await Promise.all([
-          getDocs(query(collection(db, 'allpatients'))),
-          getDocs(query(collection(db, 'alltransactions')))
-        ]);
+        const pSnap = await getDocs(query(collection(db, 'allpatients'), orderBy('createdAt', 'desc'), limit(5000)));
+        const pData = [];
+        pSnap.forEach(doc => pData.push({ id: doc.id, ...doc.data() }));
+        setPatients(pData);
 
-        const revRecords = patientsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        setPatients(revRecords);
+        const tSnap = await getDocs(query(collection(db, 'alltransactions'), orderBy('timestamp', 'desc'), limit(5000)));
+        const tData = [];
+        tSnap.forEach(doc => tData.push({ id: doc.id, ...doc.data() }));
+        setTransactions(tData);
 
-        const txList = txSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        setMedicineForms(txList); // qMedicineForms was querying alltransactions too
+        const mfSnap = await getDocs(collection(db, 'alltransactions'));
+        const mfData = [];
+        mfSnap.forEach(doc => mfData.push({ id: doc.id, ...doc.data() }));
+        setMedicineForms(mfData);
 
+        const npSnap = await getDocs(query(collection(db, 'nutrition_plans'), orderBy('createdAt', 'desc'), limit(2000)));
+        const npData = [];
+        npSnap.forEach(doc => npData.push({ id: doc.id, ...doc.data() }));
+        setNutritionPlans(npData);
       } catch (err) {
         console.error('Error fetching dashboard data:', err);
       } finally {
         setLoading(false);
       }
     };
+
 
     fetchData();
 
@@ -139,41 +261,21 @@ const RevenueDashboard = ({ navigation }) => {
     setRevenueMethod('all');
   };
 
-  const filteredRevenuePatients = useMemo(() => {
+    const filteredRevenuePatients = useMemo(() => {
     return patients.filter(patient => {
-      // 1. Search term match (Name or Phone)
+      if (patient.paymentStatus !== 'paid') return false;
+
       const matchesSearch = !revenueSearch.trim() ||
         (patient.fullName && String(patient.fullName).toLowerCase().includes(revenueSearch.toLowerCase())) ||
         (patient.phone && String(patient.phone).includes(revenueSearch.trim()));
 
-      // 2. Branch match
-      const selectedBranchName = branches.find(b => b.id === revenueBranchId)?.name;
-      const norm = (str) => (str || '').toString().trim().toLowerCase();
-      const matchesBranch = revenueBranchId === 'all' ||
-        patient.branchId === revenueBranchId ||
-        (patient.branchName && norm(patient.branchName) === norm(selectedBranchName));
+      const matchesBranch = isBranchMatchHelper(patient.branchId, patient.branchName, revenueBranchId, branches);
 
-      // 3. Date / Month match
-      let matchesDateRange = true;
+      let matchesDate = true;
       let rawDateStr = patient.paymentCollectedAt || patient.appointmentDate || patient.completedAt || patient.createdAt || patient.date;
 
       if (rawDateStr) {
-        let d = null;
-        if (rawDateStr?.toDate) {
-          d = rawDateStr.toDate();
-        } else if (rawDateStr?.seconds) {
-          d = new Date(rawDateStr.seconds * 1000);
-        } else if (typeof rawDateStr === 'string') {
-          if (rawDateStr.includes('/')) {
-            d = parseGBDateToDateObj(rawDateStr);
-          } else if (rawDateStr.includes('-') && rawDateStr.split('-')[0].length === 4 && rawDateStr.length <= 10) {
-            d = parseHTMLDateToDateObj(rawDateStr);
-          } else {
-            d = new Date(rawDateStr);
-          }
-        } else {
-          d = new Date(rawDateStr);
-        }
+        let d = parseAnyDateObj(rawDateStr);
 
         if (d && !isNaN(d.getTime())) {
           if (revenueDate) {
@@ -181,34 +283,502 @@ const RevenueDashboard = ({ navigation }) => {
             if (filterDate) {
               d.setHours(0, 0, 0, 0);
               filterDate.setHours(0, 0, 0, 0);
-              if (d.getTime() !== filterDate.getTime()) matchesDateRange = false;
+              if (d.getTime() !== filterDate.getTime()) matchesDate = false;
             }
           } else if (revenueYear !== 'all') {
             if (d.getFullYear() !== parseInt(revenueYear, 10)) {
-              matchesDateRange = false;
+              matchesDate = false;
             } else if (revenueMonth !== 'all') {
               if (d.getMonth() + 1 !== parseInt(revenueMonth, 10)) {
-                matchesDateRange = false;
+                matchesDate = false;
               }
             }
           }
         } else {
-          if (revenueDate || revenueYear !== 'all') matchesDateRange = false;
+          if (revenueDate || revenueYear !== 'all') matchesDate = false;
         }
       } else {
-        if (revenueDate || revenueYear !== 'all') matchesDateRange = false;
+        if (revenueDate || revenueYear !== 'all') matchesDate = false;
       }
 
-      // 4. Source Match
       const matchesSource = revenueSource === 'all' || (patient.source || 'Walk-in') === revenueSource;
+      const matchesMethod = revenueMethod === 'all' || patient.paymentMethod === revenueMethod;
 
-      // 5. Payment Method match
-      const matchesMethod = revenueMethod === 'all' ||
-        (patient.paymentStatus === 'paid' && patient.paymentMethod === revenueMethod);
-
-      return matchesSearch && matchesBranch && matchesDateRange && matchesSource && matchesMethod;
+      return matchesSearch && matchesBranch && matchesDate && matchesSource && matchesMethod;
     });
-  }, [patients, branches, revenueSearch, revenueBranchId, revenueDate, revenueYear, revenueMonth, revenueSource, revenueMethod]);
+  }, [patients, revenueSearch, revenueBranchId, branches, revenueDate, revenueYear, revenueMonth, revenueSource, revenueMethod]);
+
+  const filteredMedicineForms = useMemo(() => {
+    return medicineForms.filter(form => {
+      const matchesSearch = !revenueSearch.trim() ||
+        (form.patientName && form.patientName.toLowerCase().includes(revenueSearch.toLowerCase())) ||
+        (form.phone && form.phone.includes(revenueSearch.trim()));
+
+      const matchesBranch = isBranchMatchHelper(form.branchId, form.branchName, revenueBranchId, branches);
+
+      let matchesDate = true;
+      let rawDateStr = form.createdAt || form.formDate;
+
+      if (rawDateStr) {
+        let d = parseAnyDateObj(rawDateStr);
+
+        if (d && !isNaN(d.getTime())) {
+          if (revenueDate) {
+            const filterDate = parseHTMLDateToDateObj(revenueDate);
+            if (filterDate) {
+              d.setHours(0, 0, 0, 0);
+              filterDate.setHours(0, 0, 0, 0);
+              if (d.getTime() !== filterDate.getTime()) matchesDate = false;
+            }
+          } else if (revenueYear !== 'all') {
+            if (d.getFullYear() !== parseInt(revenueYear, 10)) {
+              matchesDate = false;
+            } else if (revenueMonth !== 'all') {
+              if (d.getMonth() + 1 !== parseInt(revenueMonth, 10)) {
+                matchesDate = false;
+              }
+            }
+          }
+        } else {
+          if (revenueDate || revenueYear !== 'all') matchesDate = false;
+        }
+      } else {
+        if (revenueDate || revenueYear !== 'all') matchesDate = false;
+      }
+
+      return matchesSearch && matchesBranch && matchesDate;
+    });
+  }, [medicineForms, branches, revenueSearch, revenueBranchId, revenueDate, revenueYear, revenueMonth]);
+
+
+  const filteredPharmacyTransactions = useMemo(() => {
+    return transactions.filter(tr => {
+      if (tr.type === 'consultation') return false;
+      const matchesSearch = !revenueSearch.trim() ||
+        (tr.patientName && tr.patientName.toLowerCase().includes(revenueSearch.toLowerCase())) ||
+        (tr.patientPhone && tr.patientPhone.includes(revenueSearch.trim()));
+
+      const matchesBranch = isBranchMatchHelper(tr.branchId, tr.branchName, revenueBranchId, branches);
+
+      let matchesDate = true;
+      if (tr.timestamp) {
+        let d = parseAnyDateObj(tr.timestamp);
+
+        if (d && !isNaN(d.getTime())) {
+          if (revenueDate) {
+            const filterDate = parseHTMLDateToDateObj(revenueDate);
+            if (filterDate) {
+              d.setHours(0, 0, 0, 0);
+              filterDate.setHours(0, 0, 0, 0);
+              if (d.getTime() !== filterDate.getTime()) matchesDate = false;
+            }
+          } else if (revenueYear !== 'all') {
+            if (d.getFullYear() !== parseInt(revenueYear, 10)) {
+              matchesDate = false;
+            } else if (revenueMonth !== 'all') {
+              if (d.getMonth() + 1 !== parseInt(revenueMonth, 10)) {
+                matchesDate = false;
+              }
+            }
+          }
+        } else {
+          if (revenueDate || revenueYear !== 'all') matchesDate = false;
+        }
+      } else {
+        if (revenueDate || revenueYear !== 'all') matchesDate = false;
+      }
+
+      const matchesSource = revenueSource === 'all' || (tr.source || 'Walk-in') === revenueSource;
+      const matchesMethod = revenueMethod === 'all' || tr.method === revenueMethod;
+
+      return matchesSearch && matchesBranch && matchesDate && matchesSource && matchesMethod;
+    });
+  }, [transactions, revenueSearch, revenueBranchId, branches, revenueDate, revenueYear, revenueMonth, revenueSource, revenueMethod]);
+
+
+  const filteredNutritionPlansForRevenue = useMemo(() => {
+    return nutritionPlans.filter(plan => {
+      if (plan.paymentStatus !== 'paid') return false;
+
+      const matchesSearch = !revenueSearch.trim() ||
+        (plan.patientName && plan.patientName.toLowerCase().includes(revenueSearch.toLowerCase())) ||
+        (plan.patientPhone && plan.patientPhone.includes(revenueSearch.trim()));
+
+      const matchesBranch = isBranchMatchHelper(plan.branchId, plan.branchName, revenueBranchId, branches);
+
+      let matchesDate = true;
+      let rawDateStr = plan.paymentCollectedAt || plan.createdAt;
+
+      if (rawDateStr) {
+        let d = parseAnyDateObj(rawDateStr);
+        if (d && !isNaN(d.getTime())) {
+          if (revenueDate) {
+            const filterDate = parseHTMLDateToDateObj(revenueDate);
+            if (filterDate) {
+              d.setHours(0, 0, 0, 0);
+              filterDate.setHours(0, 0, 0, 0);
+              if (d.getTime() !== filterDate.getTime()) matchesDate = false;
+            }
+          } else if (revenueYear !== 'all') {
+            if (d.getFullYear() !== parseInt(revenueYear, 10)) {
+              matchesDate = false;
+            } else if (revenueMonth !== 'all') {
+              if (d.getMonth() + 1 !== parseInt(revenueMonth, 10)) {
+                matchesDate = false;
+              }
+            }
+          }
+        } else {
+          if (revenueDate || revenueYear !== 'all') matchesDate = false;
+        }
+      } else {
+        if (revenueDate || revenueYear !== 'all') matchesDate = false;
+      }
+
+      const matchesSource = revenueSource === 'all' || (plan.source || 'Walk-in') === revenueSource;
+      const matchesMethod = revenueMethod === 'all' || (plan.paymentMethod || 'N/A') === revenueMethod;
+
+      return matchesSearch && matchesBranch && matchesDate && matchesSource && matchesMethod;
+    });
+  }, [nutritionPlans, revenueSearch, revenueBranchId, branches, revenueDate, revenueYear, revenueMonth, revenueSource, revenueMethod]);
+
+
+
+
+
+
+const allHistoryTransactions = useMemo(() => {
+    const list = [];
+
+    const parseD = (raw) => parseFlexibleDate(raw);
+
+    const paidItemsMap = new Map();
+    const processedStandaloneDietPlans = new Set();
+
+    const trackPaidItem = (key, itemsPaid) => {
+      if (!key) return;
+      if (!paidItemsMap.has(key)) paidItemsMap.set(key, { cons: false, med: false, diet: false });
+      const entry = paidItemsMap.get(key);
+      if (itemsPaid) {
+        if (Number(itemsPaid.consultation || 0) > 0) entry.cons = true;
+        if (Number(itemsPaid.medicine || 0) > 0) entry.med = true;
+        if (Number(itemsPaid.dietPlan || 0) > 0) entry.diet = true;
+      } else {
+        entry.cons = true;
+      }
+    };
+
+    // Consultations
+    filteredRevenuePatients.forEach(p => {
+      const hasMed = p.itemsPaid?.medicine > 0;
+      const hasDiet = p.itemsPaid?.dietPlan > 0;
+      const hasCons = p.itemsPaid?.consultation > 0 || (!p.itemsPaid?.consultation && !p.itemsPaid?.medicine && !p.itemsPaid?.dietPlan);
+
+      const consAmt = (() => {
+        if (p.paymentStatus !== 'paid') return 0;
+        let amount = Number(p.paymentAmount || p.amountPaid || p.amount || p.totalAmount || p.consultationFee || 0);
+        if (p.itemsPaid) {
+          const cons = Number(p.itemsPaid.consultation || 0);
+          const med = Number(p.itemsPaid.medicine || 0);
+          const diet = Number(p.itemsPaid.dietPlan || 0);
+          let other = 0;
+          if (Array.isArray(p.itemsPaid.otherFees)) {
+            other = p.itemsPaid.otherFees.reduce((acc, f) => acc + Number(f.amount || 0), 0);
+          }
+          const totalItems = cons + med + diet + other;
+          if (totalItems > 0) amount = totalItems;
+        }
+        return amount;
+      })();
+
+      let rowType = 'Consultation';
+      if (hasCons && hasMed && hasDiet) rowType = 'Consultation & Medicine Fee / Diet Plan';
+      else if (hasCons && hasMed) rowType = 'Consultation & Medicine Fee';
+      else if (hasCons && hasDiet) rowType = 'Consultation / Diet Plan';
+      else if (!hasCons && hasMed && hasDiet) rowType = 'Medicine Fee / Diet Plan';
+      else if (!hasCons && hasDiet) rowType = 'Diet Plan';
+      else if (!hasCons && hasMed) rowType = 'Medicine Fee';
+
+      const d = parseD(p.paymentCollectedAt || p.appointmentDate || p.createdAt || p.date);
+      const timestamp = d ? d.getTime() : 0;
+      let dateStr = safeDateDisplay(p.paymentCollectedAt || p.appointmentDate || p.createdAt || p.date) || "N/A";
+
+      const k1 = p.id ? `${p.id}_${d ? d.toDateString() : ''}` : null;
+      if (k1) trackPaidItem(k1, p.itemsPaid);
+      const regId = p.registrationId || p.regId || p.regID;
+      const k2 = regId ? `${regId}_${d ? d.toDateString() : ''}` : null;
+      if (k2) trackPaidItem(k2, p.itemsPaid);
+
+      list.push({
+        id: `cons_${p.id}_${Math.random().toString(36).substring(7)}`,
+        type: rowType,
+        regId: p.registrationId || p.regId || p.regID || (p.id && p.id.startsWith('WK') ? p.id : null) || '-',
+        patientName: p.fullName || p.patientName || '-',
+        phone: p.phone || p.patientPhone || p.phoneNumber || p.contactNumber || p.contact || '-',
+        branch: p.branchName || 'Main Branch',
+        doctorName: p.doctor || p.doctorName || p.assignDoctor || '-',
+        source: p.source || 'Walk-in',
+        amount: consAmt,
+        method: (() => {
+          const m = (p.paymentMethod || '-').toUpperCase();
+          if (m === 'SPLIT' || m === 'APP_SPLIT') return 'CASH/UPI';
+          if (['ONLINE_RAZORPAY', 'ONLINE', 'APP', 'PHONEPE', 'GPAY', 'PAYTM', 'UPI'].includes(m)) return 'UPI';
+          return m;
+        })(),
+        dateTime: dateStr,
+        timestamp,
+        status: p.paymentStatus === 'paid' ? 'PAID' : 'NOT PAID',
+        duration: 0,
+        itemsPaid: p.itemsPaid || null
+      });
+    });
+
+    // Old Consultations
+    filteredPharmacyTransactions.forEach(tr => {
+      if (tr.type !== 'consultation') return;
+
+      const d = parseD(tr.timestamp);
+      const k1 = `${tr.patientId}_${d ? d.toDateString() : ''}`;
+      const regId = tr.registrationId || tr.regId || tr.regID || '-';
+      const k2 = (regId !== '-') ? `${regId}_${d ? d.toDateString() : ''}` : null;
+
+      if ((k1 && paidItemsMap.get(k1)?.cons) || (k2 && paidItemsMap.get(k2)?.cons)) return;
+
+      let fullDateTime = safeDateDisplay(tr.timestamp) || 'N/A';
+
+      list.push({
+        id: `old_cons_${tr.id || Math.random()}`,
+        type: 'Consultation',
+        regId: regId !== '-' ? regId : '-',
+        patientName: tr.patientName || tr.fullName || '-',
+        phone: tr.patientPhone || tr.phone || '-',
+        branch: tr.branchName || 'Main Branch',
+        doctorName: tr.doctor || tr.doctorName || '-',
+        source: tr.source || 'Walk-in',
+        amount: Number(tr.amount) || 0,
+        method: (() => {
+          let m = (tr.method || 'N/A').toUpperCase();
+          const isSplit = tr.paymentId && typeof tr.paymentId === 'string' && tr.paymentId.includes('SPLIT');
+          if (isSplit || m === 'SPLIT' || m === 'APP_SPLIT') return 'CASH/UPI';
+          if (['ONLINE_RAZORPAY', 'ONLINE', 'APP', 'PHONEPE', 'GPAY', 'PAYTM', 'UPI'].includes(m)) return 'UPI';
+          return m;
+        })(),
+        dateTime: fullDateTime,
+        timestamp: d ? d.getTime() : 0,
+        status: 'PAID',
+        duration: 0,
+        itemsPaid: tr.itemsPaid || null
+      });
+    });
+
+    // Pharmacy
+    filteredPharmacyTransactions.forEach(tr => {
+      if (tr.type === 'consultation') return;
+      const patientDoc = tr.patientId ? patients.find(p => p.id === tr.patientId) : null;
+
+      const d = parseD(tr.timestamp);
+      const k1 = `${tr.patientId}_${d ? d.toDateString() : ''}`;
+      const regId = tr.registrationId || tr.regId || tr.regID || patientDoc?.registrationId || patientDoc?.regId || patientDoc?.regID || '-';
+      const k2 = (regId !== '-') ? `${regId}_${d ? d.toDateString() : ''}` : null;
+
+      if (tr.type === 'nutrition') {
+        if ((k1 && paidItemsMap.get(k1)?.diet) || (k2 && paidItemsMap.get(k2)?.diet)) return;
+        if (k1) processedStandaloneDietPlans.add(k1);
+        if (k2) processedStandaloneDietPlans.add(k2);
+      } else {
+        if ((k1 && paidItemsMap.get(k1)?.med) || (k2 && paidItemsMap.get(k2)?.med)) return;
+      }
+
+      const timestamp = d ? d.getTime() : 0;
+      let fullDateTime = safeDateDisplay(tr.timestamp) || 'N/A';
+
+      list.push({
+        id: `pharm_${tr.id || Math.random()}`,
+        type: tr.type === 'nutrition' ? 'Diet Plan' : 'Consultation & Medicine Fee',
+        regId: tr.registrationId || tr.regId || tr.regID || patientDoc?.registrationId || patientDoc?.regId || patientDoc?.regID || '-',
+        patientName: tr.patientName || tr.fullName || patientDoc?.fullName || '-',
+        phone: tr.patientPhone || tr.phone || tr.phoneNumber || patientDoc?.phone || patientDoc?.patientPhone || patientDoc?.phoneNumber || '-',
+        branch: tr.branchName || 'Main Branch',
+        doctorName: tr.doctor || tr.doctorName || tr.prescribedBy || patientDoc?.doctor || patientDoc?.doctorName || patientDoc?.assignDoctor || '-',
+        source: tr.source || 'Walk-in',
+        amount: (() => {
+          let amt = Number(tr.amount) || 0;
+          if (tr.type === 'nutrition') {
+            return amt;
+          }
+          if (patientDoc && patientDoc.itemsPaid && patientDoc.itemsPaid.medicine !== undefined) {
+            amt = Number(patientDoc.itemsPaid.medicine);
+          } else {
+            const isSplit = tr.paymentId && typeof tr.paymentId === 'string' && tr.paymentId.includes('SPLIT');
+            const m = (tr.method || '-').toUpperCase();
+            if (isSplit || m === 'SPLIT' || m === 'APP_SPLIT') {
+              if (tr.itemsPaid) {
+                const med = Number(tr.itemsPaid.medicine || 0);
+                const diet = Number(tr.itemsPaid.dietPlan || 0);
+                let other = 0;
+                if (Array.isArray(tr.itemsPaid.otherFees)) {
+                  other = tr.itemsPaid.otherFees.reduce((acc, f) => acc + Number(f.amount || 0), 0);
+                }
+                const tot = med + diet + other;
+                if (tot > 0) amt = tot;
+              }
+            }
+          }
+          return amt;
+        })(),
+        method: (() => {
+          let m = (tr.method || 'N/A').toUpperCase();
+          const isSplit = tr.paymentId && typeof tr.paymentId === 'string' && tr.paymentId.includes('SPLIT');
+          if (isSplit || m === 'SPLIT' || m === 'APP_SPLIT') return 'CASH/UPI';
+          if (['ONLINE_RAZORPAY', 'ONLINE', 'APP', 'PHONEPE', 'GPAY', 'PAYTM', 'UPI'].includes(m)) return 'UPI';
+          return m;
+        })(),
+        dateTime: fullDateTime,
+        timestamp,
+        status: 'PAID',
+        duration: 0,
+        itemsPaid: tr.type === 'nutrition' ? { dietPlan: Number(tr.amount) || 0 } : (tr.itemsPaid || null)
+      });
+    });
+
+    // Medicine Forms
+    filteredMedicineForms.forEach(form => {
+      const patientDoc = form.patientId ? patients.find(p => p.id === form.patientId) : null;
+
+      const d = parseD(form.createdAt || form.formDate);
+      const k1 = `${form.patientId}_${d ? d.toDateString() : ''}`;
+      const regId = form.registrationId || form.regId || form.regID || patientDoc?.registrationId || patientDoc?.regId || patientDoc?.regID || '-';
+      const k2 = (regId !== '-') ? `${regId}_${d ? d.toDateString() : ''}` : null;
+
+      const amt = Number(form.amountPaid) || 0;
+      if (amt <= 0) return;
+
+      if ((k1 && paidItemsMap.get(k1)?.med) || (k2 && paidItemsMap.get(k2)?.med)) return;
+
+      const timestamp = d ? d.getTime() : 0;
+      let fullDateTime = safeDateDisplay(form.createdAt || form.formDate) || 'N/A';
+
+      list.push({
+        id: `medform_${form.id || Math.random().toString(36).substring(7)}`,
+        type: 'Consultation & Medicine Fee',
+        regId: regId,
+        patientName: form.patientName || patientDoc?.fullName || '-',
+        phone: form.phone || patientDoc?.phone || '-',
+        branch: form.branchName || 'Main Branch',
+        doctorName: form.doctor || form.doctorName || patientDoc?.doctor || patientDoc?.doctorName || '-',
+        source: patientDoc?.source || 'Walk-in',
+        amount: Number(form.amountPaid) || 0,
+        method: (form.paymentMethod || 'N/A').toUpperCase(),
+        dateTime: fullDateTime,
+        timestamp,
+        status: 'PAID',
+        duration: form.duration || 0,
+        itemsPaid: { medicine: Number(form.amountPaid) || 0 }
+      });
+    });
+
+    // Diet Plans (Nutrition Plans)
+    filteredNutritionPlansForRevenue.forEach(plan => {
+      const patientDoc = plan.patientId ? patients.find(p => p.id === plan.patientId) : null;
+
+      const d = parseD(plan.paymentCollectedAt || plan.createdAt);
+      const k1 = `${plan.patientId}_${d ? d.toDateString() : ''}`;
+      const regId = plan.registrationId || plan.regId || plan.regID || patientDoc?.registrationId || patientDoc?.regId || patientDoc?.regID || '-';
+      const k2 = (regId !== '-') ? `${regId}_${d ? d.toDateString() : ''}` : null;
+
+      const amt = Number(plan.amountPaid || plan.amount) || 0;
+      if (amt <= 0) return;
+
+      if ((k1 && paidItemsMap.get(k1)?.diet) || (k2 && paidItemsMap.get(k2)?.diet)) return;
+      if ((k1 && processedStandaloneDietPlans.has(k1)) || (k2 && processedStandaloneDietPlans.has(k2))) return;
+
+      const timestamp = d ? d.getTime() : 0;
+      let fullDateTime = safeDateDisplay(plan.paymentCollectedAt || plan.createdAt) || 'N/A';
+
+      list.push({
+        id: `dietplan_${plan.id || Math.random().toString(36).substring(7)}`,
+        type: 'Diet Plan',
+        regId: regId,
+        patientName: plan.patientName || patientDoc?.fullName || '-',
+        phone: plan.patientPhone || patientDoc?.phone || '-',
+        branch: plan.branchName || 'Main Branch',
+        doctorName: plan.doctorName || patientDoc?.doctor || patientDoc?.doctorName || '-',
+        source: plan.source || plan.source || patientDoc?.source || 'Walk-in',
+        amount: amt,
+        method: (plan.paymentMethod || 'N/A').toUpperCase(),
+        dateTime: fullDateTime,
+        timestamp,
+        status: 'PAID',
+        duration: plan.duration || 0,
+        itemsPaid: { dietPlan: amt }
+      });
+    });
+
+    let finalTxList = list.filter(tr => Number(tr.amount) > 0);
+
+    const groupedTx = new Map();
+    finalTxList.forEach(tr => {
+      let dateKey = 'unknown';
+      if (tr.timestamp) {
+        const d = new Date(tr.timestamp);
+        dateKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      }
+
+      let patientPhone = tr.phone && tr.phone !== '-' ? String(tr.phone).trim() : (tr.patientName ? String(tr.patientName).trim() : '-');
+      let normalizedPhone = patientPhone;
+      if (normalizedPhone.length >= 10 && !isNaN(normalizedPhone.slice(-10))) {
+        normalizedPhone = normalizedPhone.slice(-10);
+      }
+
+      const key = `${normalizedPhone}_${dateKey}`;
+
+      if (!groupedTx.has(key)) {
+        groupedTx.set(key, {
+          ...tr,
+          methods: new Set([(tr.method || 'N/A').toUpperCase()]),
+          types: new Set([tr.type]),
+          itemsPaid: tr.itemsPaid ? { ...tr.itemsPaid } : null
+        });
+      } else {
+        const existing = groupedTx.get(key);
+        existing.amount += Number(tr.amount || 0);
+        existing.methods.add((tr.method || 'N/A').toUpperCase());
+        existing.types.add(tr.type);
+        if (tr.itemsPaid) {
+          existing.itemsPaid = existing.itemsPaid || {};
+          if (tr.itemsPaid.consultation) existing.itemsPaid.consultation = (existing.itemsPaid.consultation || 0) + Number(tr.itemsPaid.consultation);
+          if (tr.itemsPaid.medicine) existing.itemsPaid.medicine = (existing.itemsPaid.medicine || 0) + Number(tr.itemsPaid.medicine);
+          if (tr.itemsPaid.dietPlan) existing.itemsPaid.dietPlan = (existing.itemsPaid.dietPlan || 0) + Number(tr.itemsPaid.dietPlan);
+          if (Array.isArray(tr.itemsPaid.otherFees)) {
+            existing.itemsPaid.otherFees = [...(existing.itemsPaid.otherFees || []), ...tr.itemsPaid.otherFees];
+          }
+        }
+      }
+    });
+
+    finalTxList = Array.from(groupedTx.values()).map(tr => {
+      const tSet = tr.types;
+      let combinedType = Array.from(tSet).join(' / ');
+      if (tSet.has('Consultation') && tSet.has('Diet Plan')) combinedType = 'Consultation / Diet Plan';
+      if (tSet.has('Consultation & Medicine Fee') && tSet.has('Diet Plan')) combinedType = 'Consultation & Medicine Fee / Diet Plan';
+      if (tSet.has('Medicine Fee') && tSet.has('Diet Plan')) combinedType = 'Medicine Fee / Diet Plan';
+      if (tSet.has('Consultation') && tSet.has('Medicine Fee') && tSet.has('Diet Plan')) combinedType = 'Consultation & Medicine Fee / Diet Plan';
+      if (tSet.has('Consultation') && tSet.has('Consultation & Medicine Fee')) combinedType = 'Consultation & Medicine Fee';
+
+      const methodsArr = Array.from(tr.methods).filter(m => m !== 'N/A');
+      return {
+        ...tr,
+        type: combinedType,
+        method: methodsArr.length > 0 ? methodsArr.join(' + ') : 'N/A'
+      };
+    });
+
+    return finalTxList.sort((a, b) => b.timestamp - a.timestamp);
+  }, [filteredRevenuePatients, filteredPharmacyTransactions, filteredMedicineForms, filteredNutritionPlansForRevenue, patients]);
+
+
+
+
 
   // Calculations
   const paidPatients = useMemo(() => {
@@ -216,93 +786,33 @@ const RevenueDashboard = ({ navigation }) => {
   }, [filteredRevenuePatients]);
 
   const totalCollectedFees = useMemo(() => {
-    return paidPatients.reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
-  }, [paidPatients]);
+    return allHistoryTransactions.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  }, [allHistoryTransactions]);
 
   const cashCollected = useMemo(() => {
-    return paidPatients.filter(p => p.paymentMethod === 'cash').reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
-  }, [paidPatients]);
+    return allHistoryTransactions.filter(p => p.method === 'CASH').reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  }, [allHistoryTransactions]);
 
   const upiCollected = useMemo(() => {
-    return paidPatients.filter(p => p.paymentMethod === 'upi').reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
-  }, [paidPatients]);
+    return allHistoryTransactions.filter(p => p.method === 'UPI').reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  }, [allHistoryTransactions]);
 
   const cardCollected = useMemo(() => {
-    return paidPatients.filter(p => p.paymentMethod === 'card').reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
-  }, [paidPatients]);
+    return allHistoryTransactions.filter(p => p.method === 'CARD').reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  }, [allHistoryTransactions]);
 
   const topChannels = useMemo(() => {
     const sourceStats = {};
-    paidPatients.forEach(p => {
+    allHistoryTransactions.forEach(p => {
       const s = p.source || 'Walk-in';
-      sourceStats[s] = (sourceStats[s] || 0) + (Number(p.paymentAmount) || 0);
+      sourceStats[s] = (sourceStats[s] || 0) + (Number(p.amount) || 0);
     });
     return Object.entries(sourceStats)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 4);
-  }, [paidPatients]);
+  }, [allHistoryTransactions]);
 
-  const filteredMedicineForms = useMemo(() => {
-    return medicineForms.filter(form => {
-      // 1. Search term match (Patient Name or Phone)
-      const matchesSearch = !revenueSearch.trim() ||
-        (form.patientName && form.patientName.toLowerCase().includes(revenueSearch.toLowerCase())) ||
-        (form.phone && form.phone.includes(revenueSearch.trim()));
-
-      // 2. Branch match
-      const selectedBranchName = branches.find(b => b.id === revenueBranchId)?.name;
-      const matchesBranch = revenueBranchId === 'all' ||
-        form.branchId === revenueBranchId ||
-        (form.branchName && form.branchName === selectedBranchName);
-
-      // 3. Date / Month match
-      let matchesDateRange = true;
-      let rawDateStr = form.createdAt || form.formDate;
-
-      if (rawDateStr) {
-        let d = null;
-        if (rawDateStr?.toDate) {
-          d = rawDateStr.toDate();
-        } else if (typeof rawDateStr === 'string') {
-          if (rawDateStr.includes('/')) {
-            d = parseGBDateToDateObj(rawDateStr);
-          } else if (rawDateStr.includes('-') && rawDateStr.split('-')[0].length === 4 && rawDateStr.length <= 10) {
-            d = parseHTMLDateToDateObj(rawDateStr);
-          } else {
-            d = new Date(rawDateStr);
-          }
-        } else {
-          d = new Date(rawDateStr);
-        }
-
-        if (d && !isNaN(d.getTime())) {
-          if (revenueDate) {
-            const filterDate = parseHTMLDateToDateObj(revenueDate);
-            if (filterDate) {
-              d.setHours(0, 0, 0, 0);
-              filterDate.setHours(0, 0, 0, 0);
-              if (d.getTime() !== filterDate.getTime()) matchesDateRange = false;
-            }
-          } else if (revenueYear !== 'all') {
-            if (d.getFullYear() !== parseInt(revenueYear, 10)) {
-              matchesDateRange = false;
-            } else if (revenueMonth !== 'all') {
-              if (d.getMonth() + 1 !== parseInt(revenueMonth, 10)) {
-                matchesDateRange = false;
-              }
-            }
-          }
-        } else {
-          if (revenueDate || revenueYear !== 'all') matchesDateRange = false;
-        }
-      } else {
-        if (revenueDate || revenueYear !== 'all') matchesDateRange = false;
-      }
-
-      return matchesSearch && matchesBranch && matchesDateRange;
-    });
-  }, [medicineForms, branches, revenueSearch, revenueBranchId, revenueDate, revenueYear, revenueMonth]);
-
+  
   const subscriptionStats = useMemo(() => {
     const totalRev = filteredMedicineForms.reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0);
     const totalMonths = filteredMedicineForms.reduce((sum, f) => sum + (Number(f.duration) || 0), 0);
@@ -469,40 +979,41 @@ const RevenueDashboard = ({ navigation }) => {
     return dateStr;
   };
 
-  const renderTransactionItem = ({ item, index }) => {
-    const amount = item.paymentStatus === 'paid' ? (item.paymentAmount || 600) : 0;
-    const method = item.paymentStatus === 'paid' ? (item.paymentMethod || 'N/A').toUpperCase() : 'N/A';
-    const dateStr = item.paymentCollectedAt
-      ? new Date(item.paymentCollectedAt).toLocaleDateString('en-IN')
-      : (item.appointmentDate ? formatDateDisplay(item.appointmentDate) : 'N/A');
-
+    const renderTransactionItem = ({ item, index }) => {
     return (
       <Surface style={st.transactionCard}>
         <View style={st.cardHeader}>
           <View style={st.patientBadgeWrapper}>
             <Avatar.Text
               size={34}
-              label={item.fullName ? item.fullName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() : 'P'}
+              label={(item.patientName || 'Unknown').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase()}
               style={{ backgroundColor: COLORS.secondary + '15' }}
               labelStyle={{ color: COLORS.secondary, fontSize: 11, fontWeight: '800' }}
             />
             <View style={{ marginLeft: 10, flex: 1 }}>
-              <Text style={st.patientName} numberOfLines={1}>{item.fullName}</Text>
-              <Text style={st.patientPhone} numberOfLines={1}>{item.phone || 'No Mobile'}</Text>
+              <Text style={st.patientName} numberOfLines={1}>{item.patientName}</Text>
+              <Text style={st.patientPhone} numberOfLines={1}>{item.phone} • {item.regId}</Text>
             </View>
           </View>
           <View style={{ alignItems: 'flex-end' }}>
-            <Text style={st.collectedAmount}>₹{amount}</Text>
-            <View style={[st.methodTag, { backgroundColor: method === 'CASH' ? '#fef3c7' : method === 'UPI' ? '#e0f2fe' : method === 'CARD' ? '#dcfce7' : '#f1f5f9' }]}>
-              <Text style={[st.methodTagText, { color: method === 'CASH' ? '#b45309' : method === 'UPI' ? '#0369a1' : method === 'CARD' ? '#15803d' : '#475569' }]}>{method}</Text>
+            <Text style={st.collectedAmount}>₹{item.amount}</Text>
+            <View style={[st.methodTag, { backgroundColor: item.method === 'CASH' ? '#fef3c7' : item.method === 'UPI' ? '#e0f2fe' : item.method === 'CARD' ? '#dcfce7' : '#f1f5f9' }]}>
+              <Text style={[st.methodTagText, { color: item.method === 'CASH' ? '#b45309' : item.method === 'UPI' ? '#0369a1' : item.method === 'CARD' ? '#15803d' : '#475569' }]}>{item.method}</Text>
             </View>
           </View>
         </View>
 
         <View style={st.cardFooter}>
-          <Text style={st.footerDetailText}>Branch: <Text style={{ fontWeight: '700', color: COLORS.text }}>{item.branchName || 'Main'}</Text></Text>
-          <Text style={st.footerDetailText}>Date: <Text style={{ fontWeight: '700', color: COLORS.text }}>{dateStr}</Text></Text>
-          <Text style={st.footerDetailText}>Source: <Text style={{ fontWeight: '700', color: COLORS.secondary }}>{item.source || 'Walk-in'}</Text></Text>
+          <View style={{ flex: 1, paddingRight: 8, borderRightWidth: 1, borderColor: '#e2e8f0' }}>
+            <Text style={st.footerDetailText}>Branch: <Text style={{ fontWeight: '700', color: COLORS.text }}>{item.branch}</Text></Text>
+            <Text style={st.footerDetailText}>Doctor: <Text style={{ fontWeight: '700', color: COLORS.text }}>{item.doctorName}</Text></Text>
+            <Text style={st.footerDetailText}>Source: <Text style={{ fontWeight: '700', color: COLORS.secondary }}>{item.source}</Text></Text>
+          </View>
+          <View style={{ flex: 1, paddingLeft: 8 }}>
+            <Text style={st.footerDetailText}>Type: <Text style={{ fontWeight: '700', color: COLORS.primary }}>{item.type}</Text></Text>
+            <Text style={st.footerDetailText}>Status: <Text style={{ fontWeight: '700', color: item.status === 'PAID' ? COLORS.success : COLORS.danger }}>{item.status}</Text></Text>
+            <Text style={st.footerDetailText}>Date: <Text style={{ fontWeight: '700', color: COLORS.text }}>{item.dateTime}</Text></Text>
+          </View>
         </View>
       </Surface>
     );
@@ -530,7 +1041,7 @@ const RevenueDashboard = ({ navigation }) => {
         <View style={{ flex: 1 }}>
           {/* FlatList with header items to avoid scroll view conflict */}
           <FlatList
-            data={filteredRevenuePatients}
+            data={allHistoryTransactions}
             renderItem={renderTransactionItem}
             keyExtractor={item => item.id}
             keyboardShouldPersistTaps="handled"
@@ -543,7 +1054,7 @@ const RevenueDashboard = ({ navigation }) => {
                   <Surface style={[st.statsCard, { borderLeftColor: COLORS.primary, borderLeftWidth: 4 }]}>
                     <Text style={st.statsLabel}>Total Revenue</Text>
                     <Text style={[st.statsVal, { color: COLORS.primary }]}>₹{totalCollectedFees.toLocaleString('en-IN')}</Text>
-                    <Text style={st.statsSub}>{paidPatients.length} Transactions</Text>
+                    <Text style={st.statsSub}>{allHistoryTransactions.length} Transactions</Text>
                   </Surface>
 
                   {/* Mode Breakdowns */}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, FlatList, TouchableOpacity, Alert } from 'react-native';
+import { View, StyleSheet, FlatList, TouchableOpacity, Alert, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, Surface, ActivityIndicator } from 'react-native-paper';
 import { ChevronLeft, Clock, Calendar, LogIn, LogOut, CheckCircle2, AlertCircle, FileCheck } from 'lucide-react-native';
@@ -224,6 +224,9 @@ const MyAttendance = ({ navigation }) => {
             <Text style={styles.logTime}>{date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
           </View>
         </View>
+        {item.photoUrl && (
+          <Image source={{ uri: item.photoUrl }} style={styles.selfieImage} />
+        )}
       </Surface>
     );
   };
@@ -390,6 +393,7 @@ const styles = StyleSheet.create({
   logAction: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 4 },
   logTimeRow: { flexDirection: 'row', alignItems: 'center' },
   logTime: { fontSize: 12, color: COLORS.muted, fontWeight: '500' },
+  selfieImage: { width: 48, height: 48, borderRadius: 8, marginLeft: 12, backgroundColor: COLORS.background },
   emptyContainer: { alignItems: 'center', justifyContent: 'center', marginTop: 100 },
   emptyText: { fontSize: 14, color: COLORS.muted, fontWeight: '500' },
 

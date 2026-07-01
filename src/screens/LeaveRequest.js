@@ -5,8 +5,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { db, auth } from '../firebase';
 import { collection, addDoc, serverTimestamp, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
-import { ChevronLeft, Calendar as CalendarIcon, FileText, Send } from 'lucide-react-native';
+import { ChevronLeft, Calendar as CalendarIcon, FileText, Send, Calendar } from 'lucide-react-native';
 import { notifyBranchHRs } from '../utils/notificationService';
+import DateTimePicker from '@react-native-community/datetimepicker';
 
 const COLORS = {
   primary: '#a8ce3a',
@@ -22,11 +23,17 @@ const LeaveRequest = ({ navigation }) => {
   const { userData } = useAuth();
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({
-    startDate: '',
-    endDate: '',
     reason: '',
     leaveType: 'Casual Leave'
   });
+  
+  const [startDate, setStartDate] = useState(new Date());
+  const [endDate, setEndDate] = useState(new Date());
+  const [joiningDate, setJoiningDate] = useState(new Date());
+  
+  const [showStartPicker, setShowStartPicker] = useState(false);
+  const [showEndPicker, setShowEndPicker] = useState(false);
+  const [showJoiningPicker, setShowJoiningPicker] = useState(false);
   const [recentLeaves, setRecentLeaves] = useState([]);
   const [fetching, setFetching] = useState(true);
 
@@ -61,21 +68,26 @@ const LeaveRequest = ({ navigation }) => {
   }, []);
 
   const handleSubmit = async () => {
-    if (!formData.startDate || !formData.endDate || !formData.reason) {
-      Alert.alert('Error', 'Please fill all fields');
+    if (!formData.reason) {
+      Alert.alert('Error', 'Please provide a reason for the leave');
       return;
     }
 
     setLoading(true);
     try {
+      const startStr = startDate.toLocaleDateString('en-GB');
+      const endStr = endDate.toLocaleDateString('en-GB');
+      const joiningStr = joiningDate.toLocaleDateString('en-GB');
+
       await addDoc(collection(db, 'leave_requests'), {
         staffId: auth.currentUser.uid,
-        userId: auth.currentUser.uid, // Unified field to support HR approval push notification
+        userId: auth.currentUser.uid,
         staffName: userData?.name || 'Staff Member',
         staffRole: userData?.role || 'staff',
         branchId: userData?.branchId || '',
-        startDate: formData.startDate,
-        endDate: formData.endDate,
+        startDate: startStr,
+        endDate: endStr,
+        joiningDate: joiningStr,
         reason: formData.reason,
         leaveType: formData.leaveType,
         status: 'pending',
@@ -87,7 +99,7 @@ const LeaveRequest = ({ navigation }) => {
         await notifyBranchHRs(
           userData?.branchId,
           'New Leave Request',
-          `${userData?.name || 'A staff member'} has applied for ${formData.leaveType} from ${formData.startDate} to ${formData.endDate}.`,
+          `${userData?.name || 'A staff member'} has applied for ${formData.leaveType} from ${startStr} to ${endStr}. Joining: ${joiningStr}`,
           'leave_request',
           { branchName: userData?.branchName || '' }
         );
@@ -176,29 +188,60 @@ const LeaveRequest = ({ navigation }) => {
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
               <Text style={styles.label}>From Date</Text>
-              <TextInput
-                mode="flat"
-                value={formData.startDate}
-                onChangeText={(text) => setFormData({...formData, startDate: text})}
-                placeholder="DD/MM/YYYY"
-                style={styles.flatInput}
-                underlineColor="transparent"
-                activeUnderlineColor={COLORS.primary}
-              />
+              <TouchableOpacity style={styles.dateSelector} onPress={() => setShowStartPicker(true)}>
+                <Calendar size={18} color={COLORS.secondary} />
+                <Text style={styles.dateText}>{startDate.toLocaleDateString('en-GB')}</Text>
+              </TouchableOpacity>
+              {showStartPicker && (
+                <DateTimePicker
+                  value={startDate}
+                  mode="date"
+                  display="default"
+                  onValueChange={(event, date) => {
+                    setShowStartPicker(false);
+                    if (date) setStartDate(date);
+                  }}
+                />
+              )}
             </View>
             <View style={{ width: 16 }} />
             <View style={{ flex: 1 }}>
               <Text style={styles.label}>To Date</Text>
-              <TextInput
-                mode="flat"
-                value={formData.endDate}
-                onChangeText={(text) => setFormData({...formData, endDate: text})}
-                placeholder="DD/MM/YYYY"
-                style={styles.flatInput}
-                underlineColor="transparent"
-                activeUnderlineColor={COLORS.primary}
-              />
+              <TouchableOpacity style={styles.dateSelector} onPress={() => setShowEndPicker(true)}>
+                <Calendar size={18} color={COLORS.secondary} />
+                <Text style={styles.dateText}>{endDate.toLocaleDateString('en-GB')}</Text>
+              </TouchableOpacity>
+              {showEndPicker && (
+                <DateTimePicker
+                  value={endDate}
+                  mode="date"
+                  display="default"
+                  onValueChange={(event, date) => {
+                    setShowEndPicker(false);
+                    if (date) setEndDate(date);
+                  }}
+                />
+              )}
             </View>
+          </View>
+
+          <View style={{ marginTop: 8 }}>
+            <Text style={styles.label}>Joining Date</Text>
+            <TouchableOpacity style={styles.dateSelector} onPress={() => setShowJoiningPicker(true)}>
+              <Calendar size={18} color={COLORS.secondary} />
+              <Text style={styles.dateText}>{joiningDate.toLocaleDateString('en-GB')}</Text>
+            </TouchableOpacity>
+            {showJoiningPicker && (
+              <DateTimePicker
+                value={joiningDate}
+                mode="date"
+                display="default"
+                onValueChange={(event, date) => {
+                  setShowJoiningPicker(false);
+                  if (date) setJoiningDate(date);
+                }}
+              />
+            )}
           </View>
 
           <Text style={styles.label}>Reason for Absence</Text>
@@ -300,6 +343,8 @@ const styles = StyleSheet.create({
   typeText: { fontSize: 12, fontWeight: '600', color: COLORS.muted },
   row: { flexDirection: 'row', alignItems: 'center' },
   flatInput: { backgroundColor: '#f8fafc', fontSize: 14, borderRadius: 12, height: 50 },
+  dateSelector: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: 12, height: 50, paddingHorizontal: 12, borderWidth: 1, borderColor: COLORS.border },
+  dateText: { marginLeft: 10, fontSize: 14, color: COLORS.text },
   submitBtn: { marginTop: 24, borderRadius: 14, elevation: 2 },
   btnContent: { paddingVertical: 10 },
   historyCard: { 

@@ -847,7 +847,7 @@ const CompleteProfiles = ({ navigation }) => {
                   value={loginTime}
                   mode="time"
                   is24Hour={false}
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  display={Platform.OS === 'ios' ? 'spinner' : 'clock'}
                   onChange={(event, selectedDate) => {
                     setShowLoginPicker(false);
                     if (selectedDate) setLoginTime(selectedDate);
@@ -859,7 +859,7 @@ const CompleteProfiles = ({ navigation }) => {
                   value={logoutTime}
                   mode="time"
                   is24Hour={false}
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  display={Platform.OS === 'ios' ? 'spinner' : 'clock'}
                   onChange={(event, selectedDate) => {
                     setShowLogoutPicker(false);
                     if (selectedDate) setLogoutTime(selectedDate);
@@ -871,7 +871,7 @@ const CompleteProfiles = ({ navigation }) => {
                   value={loginTime2}
                   mode="time"
                   is24Hour={false}
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  display={Platform.OS === 'ios' ? 'spinner' : 'clock'}
                   onChange={(event, selectedDate) => {
                     setShowLogin2Picker(false);
                     if (selectedDate) setLoginTime2(selectedDate);
@@ -883,7 +883,7 @@ const CompleteProfiles = ({ navigation }) => {
                   value={logoutTime2}
                   mode="time"
                   is24Hour={false}
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  display={Platform.OS === 'ios' ? 'spinner' : 'clock'}
                   onChange={(event, selectedDate) => {
                     setShowLogout2Picker(false);
                     if (selectedDate) setLogoutTime2(selectedDate);

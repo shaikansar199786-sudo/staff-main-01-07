@@ -89,14 +89,24 @@ const RewardPointClaim = ({ navigation }) => {
     try {
       const phoneDigits = trimmedPhone.replace(/\D/g, '').slice(-10);
       
-      // Query patients collection by phone number (cross-branch lookups)
-      const q = query(
-        collection(db, 'patients'),
-        where('phone', '==', phoneDigits)
-      );
+      // Query both collections by phone number
+      const qPatients = query(collection(db, 'patients'), where('phone', '==', phoneDigits));
+      const qAllPatients = query(collection(db, 'allpatients'), where('phone', '==', phoneDigits));
 
-      const snapshot = await getDocs(q);
-      if (snapshot.empty) {
+      const [snapPat, snapAllPat] = await Promise.all([getDocs(qPatients), getDocs(qAllPatients)]);
+      
+      let foundDoc = null;
+      let foundId = null;
+
+      if (!snapAllPat.empty) {
+        foundDoc = snapAllPat.docs[0].data();
+        foundId = snapAllPat.docs[0].id;
+      } else if (!snapPat.empty) {
+        foundDoc = snapPat.docs[0].data();
+        foundId = snapPat.docs[0].id;
+      }
+
+      if (!foundDoc) {
         Alert.alert(
           'Patient Not Found',
           'No registered patient found with this phone number. You can enter patient details manually for walk-in billing.',
@@ -112,9 +122,9 @@ const RewardPointClaim = ({ navigation }) => {
           ]
         );
       } else {
-        const docData = snapshot.docs[0].data();
+        const docData = foundDoc;
         const foundPatient = {
-          id: snapshot.docs[0].id,
+          id: foundId,
           name: docData.fullName || docData.name || 'Patient',
           phone: docData.phone || phoneDigits,
           rewardPoints: docData.rewardPoints || 0

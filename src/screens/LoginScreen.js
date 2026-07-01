@@ -135,7 +135,11 @@ const LoginScreen = () => {
             loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
           } catch (locErr) {
             console.log('GPS active query failed during login, trying last known position...', locErr);
-            loc = await Location.getLastKnownPositionAsync();
+            try {
+              loc = await Location.getLastKnownPositionAsync();
+            } catch(fallbackErr) {
+              console.warn('Fallback GPS query failed:', fallbackErr);
+            }
             if (!loc) {
               loc = { coords: { latitude: 17.3850, longitude: 78.4867, accuracy: 100 } };
             }
@@ -269,7 +273,11 @@ const LoginScreen = () => {
             loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
           } catch (locErr) {
             console.log('GPS active query failed during email login, trying last known position...', locErr);
-            loc = await Location.getLastKnownPositionAsync();
+            try {
+              loc = await Location.getLastKnownPositionAsync();
+            } catch (fallbackErr) {
+              console.warn('Fallback GPS query failed:', fallbackErr);
+            }
             if (!loc) {
               loc = { coords: { latitude: 17.3850, longitude: 78.4867, accuracy: 100 } };
             }

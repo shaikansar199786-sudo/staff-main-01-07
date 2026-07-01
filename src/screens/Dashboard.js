@@ -13,8 +13,10 @@ const WhatsAppIcon = ({ size = 16, color = '#25d366' }) => (
   </Svg>
 );
 import { collection, addDoc, serverTimestamp, query, where, orderBy, limit, getDocs, getDoc, doc, updateDoc, onSnapshot, deleteDoc, increment } from 'firebase/firestore';
-import { db } from '../firebase';
+import { db, storage } from '../firebase';
+import { ref, uploadString, getDownloadURL } from 'firebase/storage';
 import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
 import DateTimePicker from '@react-native-community/datetimepicker';
 
 import RazorpayCheckout from 'react-native-razorpay';
@@ -1633,7 +1635,41 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
     setPunching(true);
     setLocationError(null);
 
+    let photoUrl = null;
+
     try {
+      // 1. Capture Selfie
+      const { status: camStatus } = await ImagePicker.requestCameraPermissionsAsync();
+      if (camStatus !== 'granted') {
+        alert('Camera permission is required to punch in/out with a selfie.');
+        setPunching(false);
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        cameraType: ImagePicker.CameraType.front,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.5,
+        base64: true,
+      });
+
+      if (result.canceled) {
+        setPunching(false);
+        return;
+      }
+
+      const base64Img = result.assets[0].base64;
+      if (!base64Img) {
+        throw new Error('Failed to get image data');
+      }
+
+      const filename = `attendance_selfies/${auth.currentUser?.uid}_${Date.now()}.jpg`;
+      const storageRef = ref(storage, filename);
+      await uploadString(storageRef, base64Img, 'base64', { contentType: 'image/jpeg' });
+      photoUrl = await getDownloadURL(storageRef);
+
+      // 2. Capture Location
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
         setLocationError('Permission to access location was denied');
@@ -1648,7 +1684,12 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
         });
       } catch (locErr) {
         console.warn('GPS active query failed during attendance punch, trying last known position...', locErr);
-        location = await Location.getLastKnownPositionAsync();
+        try {
+          location = await Location.getLastKnownPositionAsync();
+        } catch (fallbackErr) {
+          console.warn('Fallback GPS query failed:', fallbackErr);
+        }
+        
         if (!location) {
           location = {
             coords: {
@@ -1682,6 +1723,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
         branchId: userData?.branchId || '',
         branchName: userData?.branchName || 'Unknown',
         action: nextAction,
+        photoUrl: photoUrl,
         timestamp: serverTimestamp(),
         location: {
           latitude: location.coords.latitude,
@@ -1696,7 +1738,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
       alert(`Punched ${nextAction === 'login' ? 'In' : 'Out'} Successfully!`);
     } catch (error) {
       console.error('Punch error:', error);
-      alert('Failed to record attendance. Please check GPS and try again.');
+      alert(`Failed to record attendance. Error: ${error.message || 'Unknown'}. Please check GPS/Network and try again.`);
     } finally {
       setPunching(false);
     }
@@ -3004,6 +3046,15 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
                   <CheckCircle2 size={24} color={COLORS.muted} style={{ opacity: 0 }} />
                 </TouchableOpacity>
               </View>
+
+              {userData?.role === 'doctor' && userData?.doctorType === 'head' && (
+                <>
+                  <TouchableOpacity style={styles.drawerItem} onPress={() => { setDrawerVisible(false); navigation.navigate('RevenueDashboard'); }}>
+                    <IndianRupee size={20} color={COLORS.primary} />
+                    <Text style={styles.drawerItemText}>Total Revenue</Text>
+                  </TouchableOpacity>
+                </>
+              )}
 
               {userData?.role === 'staff' && (
                 <>
